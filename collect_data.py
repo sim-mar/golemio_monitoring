@@ -71,6 +71,20 @@ def fetch_station() -> dict:
         features = data
     else:
         features = [data]
+    # Vypiš všechny stanice a kontejnery v okolí — aby bylo vidět,
+    # kdyby se kontejner přesunul pod jinou stanici nebo změnil ID
+    log(f"  API vrátilo {len(features)} stanic v okolí:")
+    for f in features:
+        props = f["properties"] if "properties" in f else f
+        log(f"    stanice {props.get('id')} — {props.get('name')}")
+        for c in props.get("containers", []):
+            m = c.get("last_measurement") or {}
+            log(
+                f"      kontejner {c.get('container_id') or c.get('ksnko_id')}"
+                f" | {c.get('sensor_id')}"
+                f" | {(c.get('trash_type') or {}).get('description')}"
+                f" | poslední měření {m.get('measured_at_utc')}"
+            )
     # Najdi správnou stanici podle ID
     for f in features:
         props = f["properties"] if "properties" in f else f

@@ -121,6 +121,26 @@ def fmt_date(ts: str) -> str:
         return ts
 
 
+STALE_HOURS = 24  # senzory měří každých 6 h — po 24 h bez dat považujeme senzor za nefunkční
+
+def is_stale(ts: str) -> bool:
+    """True, pokud je poslední měření starší než STALE_HOURS."""
+    if not ts:
+        return True
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return (datetime.now(timezone.utc) - dt).total_seconds() > STALE_HOURS * 3600
+    except Exception:
+        return False
+
+
+def stale_note(ts: str) -> str:
+    """Varování do karty, pokud senzor dlouho neposlal data."""
+    if not ts or not is_stale(ts):
+        return ""
+    return f'<div style="color:var(--warning)">⚠ Senzor neposílá data od {fmt_ts(ts)}</div>'
+
+
 def predikce_cell(predikce: str, dalsi_svoz: str) -> str:
     """Predikce přetečení s ikonou varování pokud je dřív než svoz."""
     if not predikce:
@@ -202,7 +222,12 @@ def build(series: dict, meta: dict) -> str:
         if v >= 60: return "#fbbf24"
         return "#34d399"
 
-    def status_badge(v):
+    # Čas posledního měření pro každý druh (pro detekci nefunkčního senzoru)
+    last_ts = {druh: (pts[-1][0] if pts else "") for druh, pts in series.items()}
+
+    def status_badge(v, druh=None):
+        if druh and is_stale(last_ts.get(druh, "")):
+            return '<span class="badge badge-stale">Bez dat</span>'
         if v is None: return '<span class="badge badge-ok">Neznámý</span>'
         if v >= 90: return '<span class="badge badge-danger">Kritické</span>'
         if v >= 60: return '<span class="badge badge-warning">Pozor</span>'
@@ -299,6 +324,7 @@ def build(series: dict, meta: dict) -> str:
     .badge-danger{{background:rgba(248,113,113,.18);color:var(--danger)}}
     .badge-warning{{background:rgba(251,191,36,.18);color:var(--warning)}}
     .badge-ok{{background:rgba(52,211,153,.18);color:var(--success)}}
+    .badge-stale{{background:rgba(122,138,170,.18);color:var(--muted)}}
     .mini-bar-track{{width:100px;height:7px;background:rgba(255,255,255,.07);border-radius:4px;overflow:hidden;display:inline-block;vertical-align:middle;margin-left:.5rem}}
     .mini-bar-fill{{height:100%;border-radius:4px}}
 
@@ -343,36 +369,40 @@ def build(series: dict, meta: dict) -> str:
     <div class="donut-card">
       <div class="donut-label">{icon(COLORS['Papír']['line'])} Papír</div>
       <canvas id="dPapir" class="donut-canvas"></canvas>
-      <div class="donut-meta">{status_badge(p_pct)}</div>
+      <div class="donut-meta">{status_badge(p_pct, "Papír")}</div>
       <div class="donut-info">
         <div>⏱ {fmt_ts(series["Papír"][-1][0]) if series["Papír"] else "—"}</div>
+        {stale_note(last_ts["Papír"])}
         <div>🚛 {fmt_svoz(meta["Papír"]["dalsi_svoz"], meta["Papír"]["dny_svozu"])}</div>
       </div>
     </div>
     <div class="donut-card">
       <div class="donut-label">{icon(COLORS['Multikomoditní sběr']['line'])} Multikomoditní</div>
       <canvas id="dMulti" class="donut-canvas"></canvas>
-      <div class="donut-meta">{status_badge(m_pct)}</div>
+      <div class="donut-meta">{status_badge(m_pct, "Multikomoditní sběr")}</div>
       <div class="donut-info">
         <div>⏱ {fmt_ts(series["Multikomoditní sběr"][-1][0]) if series["Multikomoditní sběr"] else "—"}</div>
+        {stale_note(last_ts["Multikomoditní sběr"])}
         <div>🚛 {fmt_svoz(meta["Multikomoditní sběr"]["dalsi_svoz"], meta["Multikomoditní sběr"]["dny_svozu"])}</div>
       </div>
     </div>
     <div class="donut-card">
       <div class="donut-label">{icon(COLORS['Kovy']['line'])} Kovy</div>
       <canvas id="dKovy" class="donut-canvas"></canvas>
-      <div class="donut-meta">{status_badge(k_pct)}</div>
+      <div class="donut-meta">{status_badge(k_pct, "Kovy")}</div>
       <div class="donut-info">
         <div>⏱ {fmt_ts(series["Kovy"][-1][0]) if series["Kovy"] else "—"}</div>
+        {stale_note(last_ts["Kovy"])}
         <div>🚛 {fmt_svoz(meta["Kovy"]["dalsi_svoz"], meta["Kovy"]["dny_svozu"])}</div>
       </div>
     </div>
     <div class="donut-card">
       <div class="donut-label">{icon(COLORS['Barevné sklo']['line'])} Barevné sklo</div>
       <canvas id="dSklo" class="donut-canvas"></canvas>
-      <div class="donut-meta">{status_badge(s_pct)}</div>
+      <div class="donut-meta">{status_badge(s_pct, "Barevné sklo")}</div>
       <div class="donut-info">
         <div>⏱ {fmt_ts(series["Barevné sklo"][-1][0]) if series["Barevné sklo"] else "—"}</div>
+        {stale_note(last_ts["Barevné sklo"])}
         <div>🚛 {fmt_svoz(meta["Barevné sklo"]["dalsi_svoz"], meta["Barevné sklo"]["dny_svozu"])}</div>
       </div>
     </div>
@@ -404,7 +434,7 @@ def build(series: dict, meta: dict) -> str:
           <td>{days_since(meta["Papír"]["posledni_svoz"])}</td>
           <td>{fmt_svoz(meta["Papír"]["dalsi_svoz"], meta["Papír"]["dny_svozu"])}</td>
           <td>{predikce_cell(meta["Papír"]["predikce"], meta["Papír"]["dalsi_svoz"])}</td>
-          <td>{status_badge(p_pct)}</td>
+          <td>{status_badge(p_pct, "Papír")}</td>
         </tr>
         <tr>
           <td><strong style="display:flex;align-items:center;gap:.5rem">{icon(COLORS['Multikomoditní sběr']['line'])} Multikomoditní</strong></td>
@@ -412,7 +442,7 @@ def build(series: dict, meta: dict) -> str:
           <td>{days_since(meta["Multikomoditní sběr"]["posledni_svoz"])}</td>
           <td>{fmt_svoz(meta["Multikomoditní sběr"]["dalsi_svoz"], meta["Multikomoditní sběr"]["dny_svozu"])}</td>
           <td>{predikce_cell(meta["Multikomoditní sběr"]["predikce"], meta["Multikomoditní sběr"]["dalsi_svoz"])}</td>
-          <td>{status_badge(m_pct)}</td>
+          <td>{status_badge(m_pct, "Multikomoditní sběr")}</td>
         </tr>
         <tr>
           <td><strong style="display:flex;align-items:center;gap:.5rem">{icon(COLORS['Kovy']['line'])} Kovy</strong></td>
@@ -420,7 +450,7 @@ def build(series: dict, meta: dict) -> str:
           <td>{days_since(meta["Kovy"]["posledni_svoz"])}</td>
           <td>{fmt_svoz(meta["Kovy"]["dalsi_svoz"], meta["Kovy"]["dny_svozu"])}</td>
           <td>{predikce_cell(meta["Kovy"]["predikce"], meta["Kovy"]["dalsi_svoz"])}</td>
-          <td>{status_badge(k_pct)}</td>
+          <td>{status_badge(k_pct, "Kovy")}</td>
         </tr>
         <tr>
           <td><strong style="display:flex;align-items:center;gap:.5rem">{icon(COLORS['Barevné sklo']['line'])} Barevné sklo</strong></td>
@@ -428,7 +458,7 @@ def build(series: dict, meta: dict) -> str:
           <td>{days_since(meta["Barevné sklo"]["posledni_svoz"])}</td>
           <td>{fmt_svoz(meta["Barevné sklo"]["dalsi_svoz"], meta["Barevné sklo"]["dny_svozu"])}</td>
           <td>{predikce_cell(meta["Barevné sklo"]["predikce"], meta["Barevné sklo"]["dalsi_svoz"])}</td>
-          <td>{status_badge(s_pct)}</td>
+          <td>{status_badge(s_pct, "Barevné sklo")}</td>
         </tr>
       </tbody>
     </table>

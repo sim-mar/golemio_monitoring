@@ -49,6 +49,8 @@ Senzory měří zaplnění 0–100 %. Škálování stavů:
 | ≥ 90 % | Kritické |
 | poslední měření starší 24 h | Bez dat (senzor nejspíš nefunguje, na kartě se zobrazí upozornění) |
 
+Známé výpadky senzorů jsou zapsané v `VYPADKY` v `build_html.py`. Graf přes ně nekreslí spojovací čáru (zatím jediný: plast 20.–30. 11. 2026).
+
 Při každém sběru se do logu GitHub Actions vypíšou všechny stanice a kontejnery, které API vrátí v okolí. Je tak vidět, kdyby se kontejner přesunul pod jinou stanici nebo dostal nové ID.
 
 Zdroj dat: [Golemio Open Data API](https://golemio.cz) · Operátor ICT Praha

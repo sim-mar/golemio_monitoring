@@ -26,6 +26,12 @@ def icon(color: str) -> str:
     return f'<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:{color};flex-shrink:0"></span>'
 ORDER = ["Papír", "Multikomoditní sběr", "Kovy", "Barevné sklo"]
 
+# Známé výpadky senzorů — v grafu se přes ně nekreslí spojovací čára.
+# (začátek, konec) v UTC; čára se skryje mezi posledním měřením před a prvním po výpadku.
+VYPADKY = {
+    "Multikomoditní sběr": [("2026-11-21T00:00:00Z", "2026-11-30T00:00:00Z")],
+}
+
 
 DAYS_CZ = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
 
@@ -215,6 +221,8 @@ def build(series: dict, meta: dict) -> str:
             spanGaps: true
         }}""")
     datasets_str = ",\n".join(datasets_js)
+    # Výpadky ve stejném pořadí jako datasety v grafu
+    vypadky_js = json.dumps([VYPADKY.get(druh, []) for druh in ORDER])
 
     def gauge_color(v):
         if v is None: return "#7a8aaa"
@@ -508,7 +516,26 @@ function updateSliderLabels(offsetPct) {{
 
 const initIdx    = getWindow(1);
 const initLabels = initIdx.map(i => allLabels[i]);
-const initData   = allDatasets.map(ds => ({{ ...ds, data: initIdx.map(i => ds.data[i]) }}));
+
+// Známé výpadky senzorů (VYPADKY v Pythonu) — čára přes ně se nekreslí
+const VYPADKY = {vypadky_js};
+let curIdx = initIdx;  // indexy aktuálně zobrazeného okna (mění se slidrem)
+// Chart.js kreslí čáru po kouscích i přes prázdná místa (spanGaps) — pro každý kousek
+// najdeme nejbližší skutečné měření před ním a za ním a zjistíme, jestli je to známý výpadek
+function isOutage(ctx) {{
+    const v = VYPADKY[ctx.datasetIndex];
+    if (!v) return false;
+    const d = ctx.chart.data.datasets[ctx.datasetIndex].data;
+    let a = ctx.p1DataIndex - 1;
+    while (a >= 0 && typeof d[a] !== 'number') a--;
+    let b = ctx.p1DataIndex;
+    while (b < d.length && typeof d[b] !== 'number') b++;
+    if (a < 0 || b >= d.length) return false;
+    const ta = allTimes[curIdx[a]], tb = allTimes[curIdx[b]];
+    return v.some(([od, do_]) => ta <= Date.parse(od) && tb >= Date.parse(do_));
+}}
+const gapSegment = {{ borderColor: ctx => isOutage(ctx) ? 'transparent' : undefined }};
+const initData   = allDatasets.map(ds => ({{ ...ds, segment: gapSegment, data: initIdx.map(i => ds.data[i]) }}));
 
 const chart = new Chart(document.getElementById('lineChart'), {{
     type: 'line',
@@ -564,6 +591,7 @@ updateSliderLabels(1);
 document.getElementById('timeSlider').addEventListener('input', function() {{
     const pct = this.value / 100;
     const idx = getWindow(pct);
+    curIdx = idx;
     chart.data.labels = idx.map(i => allLabels[i]);
     chart.data.datasets.forEach((ds, di) => {{ ds.data = idx.map(i => allDatasets[di].data[i]); }});
     chart.update('none');
